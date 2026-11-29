@@ -426,6 +426,7 @@ wifi_error wifi_pre_initialize(void)
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, halInfo->cleanup_socks) == -1) {
         ALOGE("Could not create cleanup sockets");
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_UNKNOWN;
     }
 
@@ -433,6 +434,7 @@ wifi_error wifi_pre_initialize(void)
     if (cmd_sock == NULL) {
         ALOGE("Could not create handle");
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_UNKNOWN;
     }
 
@@ -448,6 +450,7 @@ wifi_error wifi_pre_initialize(void)
         ALOGE("Could not create handle");
         nl_socket_free(cmd_sock);
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_UNKNOWN;
     }
 
@@ -465,6 +468,7 @@ wifi_error wifi_pre_initialize(void)
         nl_socket_free(cmd_sock);
         nl_socket_free(event_sock);
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_UNKNOWN;
     }
 
@@ -491,6 +495,7 @@ wifi_error wifi_pre_initialize(void)
         nl_socket_free(cmd_sock);
         nl_socket_free(event_sock);
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_UNKNOWN;
     }
 
@@ -505,19 +510,27 @@ wifi_error wifi_pre_initialize(void)
         nl_socket_free(event_sock);
         pthread_mutex_destroy(&halInfo->cb_lock);
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_NOT_AVAILABLE;
     }
 
     if ((wifi_add_membership(handle, "scan") < 0) ||
             (wifi_add_membership(handle, "mlme")  < 0) ||
-            (wifi_add_membership(handle, "regulatory") < 0) ||
-            (wifi_add_membership(handle, "vendor") < 0)) {
+            (wifi_add_membership(handle, "regulatory") < 0)) {
         ALOGE("Add membership failed");
         nl_socket_free(cmd_sock);
         nl_socket_free(event_sock);
         pthread_mutex_destroy(&halInfo->cb_lock);
         free(halInfo);
+        halInfo = NULL;
         return WIFI_ERROR_NOT_AVAILABLE;
+    }
+
+    /* nl80211 registers the "vendor" multicast group only on kernels that
+     * define NL80211_CMD_VENDOR; without it the HAL runs with vendor commands
+     * and events unavailable. */
+    if (wifi_add_membership(handle, "vendor") < 0) {
+        ALOGW("nl80211 has no vendor multicast group; vendor commands are unavailable");
     }
 
     ALOGI("Initialized Wifi HAL Successfully; vendor cmd = %d", NL80211_CMD_VENDOR);
@@ -644,6 +657,9 @@ static void internal_cleaned_up_handler(wifi_handle handle)
 
     DestroyResponseLock();
     pthread_mutex_destroy(&info->cb_lock);
+    if (info == halInfo) {
+        halInfo = NULL;
+    }
     free(info);
     info = NULL;
 
